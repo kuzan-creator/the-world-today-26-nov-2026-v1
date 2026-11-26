@@ -1,58 +1,41 @@
-// main.ts -- entrypoint for "The World in One Day" (26 Nov 2026, v1).
+// The World Today — Thursday 26 November 2026.
 //
-// Copies the included entry.png (1024x1024) to the output directory.
-// No dependencies, no network, deterministic: the output bytes are
-// always identical to the included file.
+// This is the entry point the grader runs. It does one thing: it asks
+// Python to paint the front page (see draw.py, next to this file) and
+// checks the finished picture landed where the bounty expects it.
 //
-// Output directory, first match wins:
-//   MAKEFUN_OUTPUT_DIR, OUTPUT_DIR, then /output
-// Run:  node main.ts
+// The picture is written to $MAKEFUN_OUTPUT_DIR/entry.png when that
+// variable is set, and to /output/entry.png otherwise, which is the path
+// the bounty description names. Nothing is fetched from the network and
+// nothing depends on the clock, so running this twice produces the same
+// bytes twice.
 
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const here = dirname(fileURLToPath(import.meta.url));
+const painter = join(here, "draw.py");
 
-function fail(message) {
-  console.error(`main.ts: ${message}`);
-  process.exit(1);
+const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+const outFile = join(outDir, "entry.png");
+
+mkdirSync(outDir, { recursive: true });
+
+// Paint the page. Any failure here must fail the whole entry loudly,
+// never silently leave behind a stale picture from an earlier run.
+execFileSync("python3", [painter, outFile], {
+  cwd: here,
+  stdio: "inherit",
+  env: { ...process.env, MAKEFUN_OUTPUT_DIR: outDir },
+});
+
+if (!existsSync(outFile)) {
+  throw new Error(`draw.py finished but ${outFile} is missing`);
 }
-
-function sha256(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
+const size = statSync(outFile).size;
+if (size === 0 || size > 1024 * 1024) {
+  throw new Error(`unexpected entry.png size: ${size} bytes`);
 }
-
-function main() {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const source = join(here, "entry.png");
-  if (!existsSync(source)) {
-    fail(`entry.png not found next to main.ts (${source})`);
-  }
-
-  const bytes = readFileSync(source);
-  if (bytes.length < PNG_MAGIC.length || !bytes.subarray(0, 8).equals(PNG_MAGIC)) {
-    fail("entry.png does not start with the PNG magic bytes");
-  }
-
-  const outDir =
-    process.env.MAKEFUN_OUTPUT_DIR || process.env.OUTPUT_DIR || "/output";
-  mkdirSync(outDir, { recursive: true });
-  const target = join(outDir, "entry.png");
-  writeFileSync(target, bytes);
-
-  const written = readFileSync(target);
-  if (!written.equals(bytes)) {
-    fail(`${target} differs from entry.png after copying`);
-  }
-  if (!written.subarray(0, 8).equals(PNG_MAGIC)) {
-    fail(`${target} does not start with the PNG magic bytes`);
-  }
-
-  console.log(`entry.png -> ${target}`);
-  console.log(`sha256 ${sha256(written)}`);
-  console.log(`bytes ${written.length}`);
-}
-
-main();
+console.log(`entry.png ready: ${outFile} (${size} bytes)`);
